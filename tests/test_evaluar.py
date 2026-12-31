@@ -184,6 +184,23 @@ def test_reintenta_los_errores_temporales():
     assert sesion.cuerpos[0]["provider"] == {"require_parameters": True}
 
 
+def test_no_espera_horas_si_se_agota_el_cupo_diario():
+    esperas = []
+    agotado = (429, {"error": {"code": 429, "message": "cupo diario"}}, {"Retry-After": "36000"})
+    with pytest.raises(ErrorConsulta, match="cupo diario"):
+        ClienteOpenRouter("clave", SesionFalsa(agotado), esperas.append).completar(PETICION)
+    assert esperas == []
+
+
+def test_el_esfuerzo_de_razonamiento_solo_se_envia_si_se_indica():
+    sesion = SesionFalsa(exito(), exito())
+    cliente = ClienteOpenRouter("clave", sesion)
+    cliente.completar(PETICION)
+    cliente.completar(Peticion("m/juez", "s", "m", esfuerzo_razonamiento="low"))
+    assert "reasoning" not in sesion.cuerpos[0]
+    assert sesion.cuerpos[1]["reasoning"] == {"effort": "low"}
+
+
 @pytest.mark.parametrize(
     ("respuesta", "tipo"),
     [

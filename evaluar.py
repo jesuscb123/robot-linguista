@@ -29,7 +29,9 @@ MODELOS = (
     "meta-llama/llama-3.3-70b-instruct",  # pesos abiertos
     "mistralai/ministral-8b-2512",  # pequeño, de Mistral AI
 )
-MODELO_JUEZ = "anthropic/claude-haiku-5.5"
+MODELO_JUEZ = "z-ai/glm-5.3:free"
+# Solo para jueces que razonan; con None se deja el valor del modelo.
+ESFUERZO_RAZONAMIENTO_JUEZ: str | None = "low"
 
 INSTRUCCION_SISTEMA = "Responde en español a lo que te pida el usuario, de forma clara y breve."
 TEMPERATURA = 0.0
@@ -81,6 +83,7 @@ class Peticion:
     mensaje: str
     temperatura: float | None = None
     esquema_respuesta: dict | None = None
+    esfuerzo_razonamiento: str | None = None
 
 
 @dataclass(frozen=True)
@@ -207,9 +210,15 @@ class JuezModelo:
         "additionalProperties": False,
     }
 
-    def __init__(self, cliente: ClienteModelos, modelo: str) -> None:
+    def __init__(
+        self,
+        cliente: ClienteModelos,
+        modelo: str,
+        esfuerzo_razonamiento: str | None = None,
+    ) -> None:
         self._cliente = cliente
         self._modelo = modelo
+        self._esfuerzo_razonamiento = esfuerzo_razonamiento
 
     def valorar(self, caso: Caso, respuesta: str) -> Valoracion:
         material = {
@@ -224,6 +233,7 @@ class JuezModelo:
                 INSTRUCCION_JUEZ,
                 json.dumps(material, ensure_ascii=False, indent=2),
                 esquema_respuesta=self._ESQUEMA,
+                esfuerzo_razonamiento=self._esfuerzo_razonamiento,
             )
         )
         return self._interpretar(contenido)
@@ -407,7 +417,8 @@ class ClienteOpenRouter:
     _CODIGOS_DE_CUENTA = {401, 402}
     _CODIGOS_TEMPORALES = {408, 429, 502, 503}
     _INTENTOS = 4
-    _SEGUNDOS_DE_ESPERA_MAXIMA = 180
+    _SEGUNDOS_POR_CONSULTA = 180
+    _SEGUNDOS_MAXIMOS_ENTRE_INTENTOS = 60
 
     def __init__(
         self,
@@ -437,6 +448,8 @@ class ClienteOpenRouter:
         }
         if peticion.temperatura is not None:
             cuerpo["temperature"] = peticion.temperatura
+        if peticion.esfuerzo_razonamiento is not None:
+            cuerpo["reasoning"] = {"effort": peticion.esfuerzo_razonamiento}
         if peticion.esquema_respuesta is not None:
             cuerpo["response_format"] = {
                 "type": "json_schema",
@@ -456,7 +469,7 @@ class ClienteOpenRouter:
                     self._URL,
                     headers=self._cabeceras,
                     json=cuerpo,
-                    timeout=self._SEGUNDOS_DE_ESPERA_MAXIMA,
+                    timeout=self._SEGUNDOS_POR_CONSULTA,
                 )
             except requests.RequestException as error:
                 if es_el_ultimo:
@@ -465,7 +478,11 @@ class ClienteOpenRouter:
                 continue
             if respuesta.status_code not in self._CODIGOS_TEMPORALES or es_el_ultimo:
                 return respuesta
-            self._esperar(self._segundos_hasta_reintento(respuesta, intento))
+            segundos = self._segundos_hasta_reintento(respuesta, intento)
+            # Al agotar el cupo diario gratuito, la espera indicada puede ser de horas.
+            if segundos > self._SEGUNDOS_MAXIMOS_ENTRE_INTENTOS:
+                return respuesta
+            self._esperar(segundos)
         raise AssertionError("El último intento siempre devuelve una respuesta o un error")
 
     @staticmethod
@@ -527,7 +544,8 @@ def crear_servicio(orden: str) -> ServicioConsulta | ServicioJuicio:
     resultados = ResultadosCsv(RUTA_RESULTADOS)
     if orden == "consultar":
         return ServicioConsulta(cliente, casos, resultados, MODELOS)
-    return ServicioJuicio(JuezModelo(cliente, MODELO_JUEZ), casos, resultados)
+    juez = JuezModelo(cliente, MODELO_JUEZ, ESFUERZO_RAZONAMIENTO_JUEZ)
+    return ServicioJuicio(juez, casos, resultados)
 
 
 def main() -> int:
