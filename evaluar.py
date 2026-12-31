@@ -25,16 +25,16 @@ from dotenv import load_dotenv
 # --- Configuración del experimento -------------------------------------------
 
 MODELOS = (
-    "google/gemini-4-carbon",  # grande comercial
-    "deepseek/deepseek-v4-pro-0813",  # pesos abiertos
+    "openai/gpt-4.1",  # grande comercial
+    "meta-llama/llama-3.3-70b-instruct",  # pesos abiertos
     "mistralai/ministral-8b-2512",  # pequeño, de Mistral AI
 )
-MODELO_JUEZ = "anthropic/claude-sonnet-5.6"
+MODELO_JUEZ = "anthropic/claude-haiku-5.5"
 
 INSTRUCCION_SISTEMA = "Responde en español a lo que te pida el usuario, de forma clara y breve."
 TEMPERATURA = 0.0
-# Los modelos que razonan gastan parte de este límite antes de escribir la respuesta.
-MAXIMO_TOKENS = 8000
+# OpenRouter exige saldo para cubrir este límite, aunque la respuesta sea más corta.
+MAXIMO_TOKENS = 4000
 
 INSTRUCCION_JUEZ = """\
 Eres un corrector de pruebas de lengua española. Recibirás un objeto JSON con la entrada \
